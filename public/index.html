@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trinity Studio — Prospection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="hero__inner">
+      <div class="brand">
+        <span class="brand__mark">◆</span>
+        <span class="brand__name">Trinity Studio</span>
+        <span class="brand__tag">Prospection</span>
+      </div>
+
+      <h1 class="hero__title">
+        Identifie 15 PME françaises
+        <em>prêtes pour une refonte</em>.
+      </h1>
+
+      <p class="hero__sub">
+        Claude Haiku 4.5 parcourt le web pour trouver des entreprises établies
+        (100–500 salariés) aux sites encore bloqués en 2005–2010. Pour chaque cible,
+        on récupère dirigeant, email probable, critères d'archaïsme, et un email de
+        prospection prêt à envoyer.
+      </p>
+
+      <div class="hero__cta">
+        <button id="launch" class="btn btn--primary">
+          <span class="btn__label">Lancer la recherche</span>
+          <span class="btn__loader" aria-hidden="true"></span>
+        </button>
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="content">
+    <section id="empty" class="empty">
+      <p>Aucune recherche lancée pour le moment.</p>
+      <p class="empty__hint">
+        La première recherche peut durer <strong>60 à 120 secondes</strong> — Claude
+        fait jusqu'à 30 recherches web pour vérifier chaque entreprise.
+      </p>
+    </section>
+
+    <section id="meta" class="meta" hidden>
+      <div class="meta__item"><span>Entreprises</span><strong id="meta-count">–</strong></div>
+      <div class="meta__item"><span>Recherches web</span><strong id="meta-searches">–</strong></div>
+      <div class="meta__item"><span>Durée</span><strong id="meta-duration">–</strong></div>
+      <div class="meta__item"><span>Tokens</span><strong id="meta-tokens">–</strong></div>
+    </section>
+
+    <section id="results" class="results"></section>
+  </main>
+
+  <template id="card-template">
+    <article class="card">
+      <header class="card__head">
+        <div>
+          <h2 class="card__name"></h2>
+          <p class="card__sector"></p>
+        </div>
+        <span class="card__badge"></span>
+      </header>
+
+      <p class="card__desc"></p>
+
+      <dl class="card__meta">
+        <div><dt>Siège</dt><dd class="card__location"></dd></div>
+        <div><dt>Effectif</dt><dd class="card__employees"></dd></div>
+        <div><dt>CA</dt><dd class="card__revenue"></dd></div>
+        <div><dt>Fondée</dt><dd class="card__founded"></dd></div>
+      </dl>
+
+      <div class="card__ceo">
+        <div>
+          <span class="card__ceo-title"></span>
+          <strong class="card__ceo-name"></strong>
+        </div>
+        <code class="card__ceo-email"></code>
+      </div>
+
+      <details class="card__archaic">
+        <summary>Points d'archaïsme</summary>
+        <ul class="card__archaic-list"></ul>
+      </details>
+
+      <details class="card__email" open>
+        <summary>Email de prospection</summary>
+        <p class="card__email-subject"></p>
+        <pre class="card__email-body"></pre>
+      </details>
+
+      <footer class="card__actions">
+        <button class="btn btn--ghost card__copy">Copier l'email</button>
+        <a class="btn btn--ghost card__visit" target="_blank" rel="noopener noreferrer">
+          Voir le site actuel ↗
+        </a>
+        <button class="btn btn--primary card__use">Utiliser ✦</button>
+      </footer>
+    </article>
+  </template>
+
+  <footer class="footer">
+    <p>Trinity Studio · Prospection assistée par Claude Haiku 4.5 · Baptiste Lamidey</p>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
