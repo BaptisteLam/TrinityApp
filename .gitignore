@@ -8,3 +8,4 @@ npm-debug.log*
 .idea/
 dist/
 build/
+workspaces/

@@ -133,42 +133,222 @@ function renderCard(company) {
     visitBtn.style.opacity = '0.5';
   }
 
-  // Use → trigger refonte via emergent.sh
+  // Use → spawn Claude Code pour refondre le site (SSE streaming)
   const useBtn = root.querySelector('.card__use');
-  useBtn.addEventListener('click', async () => {
+  useBtn.addEventListener('click', () => {
     useBtn.disabled = true;
     const original = useBtn.textContent;
-    useBtn.textContent = 'Envoi…';
+    useBtn.textContent = 'Refonte en cours…';
 
-    try {
-      const resp = await fetch('/api/refonte', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ company })
+    runRefonte(company)
+      .then(result => {
+        useBtn.textContent = result.ok ? '✓ Terminé' : 'Erreur ✕';
+      })
+      .catch(err => {
+        console.error(err);
+        useBtn.textContent = 'Erreur ✕';
+      })
+      .finally(() => {
+        setTimeout(() => {
+          useBtn.textContent = original;
+          useBtn.disabled = false;
+        }, 3500);
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Erreur refonte');
-
-      const url = data.redirect_url || data.project_url || data.url;
-      if (url) {
-        window.open(url, '_blank', 'noopener');
-        useBtn.textContent = '✓ Ouvert';
-      } else {
-        useBtn.textContent = '✓ Envoyé';
-      }
-      setTimeout(() => {
-        useBtn.textContent = original;
-        useBtn.disabled = false;
-      }, 2500);
-    } catch (err) {
-      console.error(err);
-      useBtn.textContent = 'Erreur ✕';
-      setTimeout(() => {
-        useBtn.textContent = original;
-        useBtn.disabled = false;
-      }, 2500);
-    }
   });
 
   resultsEl.appendChild(node);
+}
+
+/* ============================================================ */
+/*  Refonte — modale de progression + consommation SSE           */
+/* ============================================================ */
+
+const modal = document.getElementById('progress-modal');
+const timelineEl = document.getElementById('progress-timeline');
+const companyEl = modal.querySelector('.modal__company');
+const elapsedEl = modal.querySelector('.modal__elapsed');
+const entryTemplate = document.getElementById('timeline-entry-template');
+
+let elapsedInterval = null;
+let activeAbort = null;
+
+modal.addEventListener('click', (e) => {
+  if (e.target.dataset?.close) closeModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !modal.hidden) closeModal();
+});
+
+function openModal(company) {
+  timelineEl.innerHTML = '';
+  companyEl.textContent = `${company.name} — ${company.website}`;
+  modal.hidden = false;
+  modal.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+
+  const start = Date.now();
+  elapsedEl.textContent = '0s';
+  elapsedInterval = setInterval(() => {
+    elapsedEl.textContent = `${Math.round((Date.now() - start) / 1000)}s`;
+  }, 1000);
+}
+
+function closeModal() {
+  modal.hidden = true;
+  modal.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+  if (elapsedInterval) {
+    clearInterval(elapsedInterval);
+    elapsedInterval = null;
+  }
+  if (activeAbort) {
+    activeAbort.abort();
+    activeAbort = null;
+  }
+}
+
+function addEntry({ icon, label, detail = '', variant = '', html = false }) {
+  const node = entryTemplate.content.cloneNode(true);
+  const root = node.querySelector('.tl__entry');
+  if (variant) root.classList.add(`tl__entry--${variant}`);
+  root.querySelector('.tl__icon').textContent = icon;
+  root.querySelector('.tl__label').textContent = label;
+  const detailEl = root.querySelector('.tl__detail');
+  if (html && detail) {
+    detailEl.innerHTML = detail;
+  } else {
+    detailEl.textContent = detail;
+  }
+  timelineEl.appendChild(node);
+  timelineEl.scrollTop = timelineEl.scrollHeight;
+  return root;
+}
+
+async function runRefonte(company) {
+  openModal(company);
+  const controller = new AbortController();
+  activeAbort = controller;
+
+  try {
+    const resp = await fetch('/api/refonte', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ company }),
+      signal: controller.signal
+    });
+
+    if (!resp.ok) {
+      // Erreur immédiate (400/500 non-SSE)
+      const errJson = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      addEntry({ icon: '✕', label: 'Erreur', detail: errJson.error || 'Erreur inconnue', variant: 'error' });
+      return { ok: false };
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finished = false;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const part of parts) {
+        const evt = parseSSE(part);
+        if (!evt) continue;
+        const wasFinal = handleSSEEvent(evt.event, evt.data);
+        if (wasFinal) finished = true;
+      }
+    }
+
+    return { ok: finished };
+  } catch (err) {
+    if (err.name === 'AbortError') return { ok: false };
+    addEntry({ icon: '✕', label: 'Erreur réseau', detail: err.message, variant: 'error' });
+    return { ok: false };
+  } finally {
+    if (elapsedInterval) {
+      clearInterval(elapsedInterval);
+      elapsedInterval = null;
+    }
+    activeAbort = null;
+  }
+}
+
+function parseSSE(block) {
+  const lines = block.split('\n');
+  let event = 'message';
+  let dataStr = '';
+  for (const line of lines) {
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+  }
+  if (!dataStr) return null;
+  try {
+    return { event, data: JSON.parse(dataStr) };
+  } catch {
+    return { event, data: { raw: dataStr } };
+  }
+}
+
+function handleSSEEvent(event, data) {
+  if (event === 'status') {
+    const stageMap = {
+      'workspace':  { icon: '📁', label: data.message || 'Workspace créé' },
+      'agent-start':{ icon: '🤖', label: data.message || 'Agent démarré' },
+      'agent-done': { icon: '✓',  label: data.message || 'Agent terminé', variant: 'done' },
+      'done':       { icon: '✨', label: data.message || 'Refonte terminée', variant: 'done' }
+    };
+    const preset = stageMap[data.stage] || { icon: '•', label: data.message || data.stage };
+
+    if (data.stage === 'done' && Array.isArray(data.files) && data.files.length) {
+      const html = `<ul class="tl__files">${data.files.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul>` +
+                   `<div style="margin-top:8px;color:var(--text-mute);font-size:11px">${escapeHtml(data.local_path || '')}</div>`;
+      addEntry({ ...preset, detail: html, html: true });
+      return true;
+    }
+
+    addEntry(preset);
+    return false;
+  }
+
+  if (event === 'tool') {
+    addEntry({
+      icon: '▸',
+      label: data.name,
+      detail: data.preview || '',
+      variant: 'tool'
+    });
+    return false;
+  }
+
+  if (event === 'text') {
+    addEntry({
+      icon: '💬',
+      label: 'Claude',
+      detail: data.text || '',
+      variant: 'text'
+    });
+    return false;
+  }
+
+  if (event === 'error') {
+    addEntry({
+      icon: '✕',
+      label: 'Erreur',
+      detail: data.message || 'Erreur inconnue',
+      variant: 'error'
+    });
+    return false;
+  }
+
+  return false;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 }

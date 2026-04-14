@@ -1,10 +1,14 @@
 require('dotenv').config();
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const fsp = require('fs').promises;
 const Anthropic = require('@anthropic-ai/sdk').default;
 
 const app = express();
 const client = new Anthropic();
+
+const WORKSPACES_DIR = path.join(__dirname, 'workspaces');
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -189,71 +193,180 @@ app.post('/api/search', async (req, res) => {
 });
 
 // ============================================================
-//  POST /api/refonte — déclenche une refonte via emergent.sh
+//  Helpers refonte
+// ============================================================
+function slugify(str) {
+  return (str || 'site')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'site';
+}
+
+function buildRefontePrompt(company) {
+  return `Tu es directeur artistique chez Trinity Studio, agence web haut de gamme.
+Mission : produire un site statique **complètement refait** pour l'entreprise ${company.name} (${company.sector}).
+
+## Site actuel à analyser
+URL : ${company.website}
+${company.description ? `Activité : ${company.description}` : ''}
+${company.founded ? `Fondée en ${company.founded}.` : ''}
+${company.location ? `Siège : ${company.location}.` : ''}
+
+## Étapes obligatoires
+
+1. **Analyse le site actuel** via l'outil WebFetch. Identifie :
+   - Le logo (URL directe, à télécharger ensuite via \`curl -sL -o assets/logo.png "URL"\` ou l'extension adaptée).
+   - La palette de couleurs principale (à conserver en version raffinée).
+   - Les contenus clés : expertises/services, chiffres, histoire, valeurs, clients, contact.
+   - Le ton éditorial.
+
+2. **Crée le dossier \`assets/\`** et télécharge le logo dedans si tu le trouves.
+
+3. **Génère un site statique moderne** directement dans le dossier courant :
+   - \`index.html\` — landing complète, HTML5 sémantique
+   - \`styles.css\` — typographie éditoriale haut de gamme (Google Fonts Fraunces + Inter), grille propre, beaucoup d'air, responsive mobile-first, palette conservée mais raffinée
+   - \`app.js\` — interactions minimales (scroll fluide, menu mobile si besoin)
+   - Sections attendues : Hero, Expertises/Services, Histoire, Preuves/Chiffres, Équipe ou Valeurs, Contact
+   - Accessibilité AA (contrastes, aria-labels, focus visibles)
+   - AUCUNE dépendance build : pas de npm, pas de bundler, juste HTML/CSS/JS déployable en static
+
+4. **Conserve la D.A.** (logo + couleurs principales) mais **modernise radicalement** tout le reste : typographie, grille, hiérarchie, navigation, micro-interactions.
+
+5. **Signature discrète** en footer : "Refonte par Trinity Studio — trinitystudio.fr".
+
+Commence par un WebFetch de ${company.website}, puis avance méthodiquement. Écris les fichiers au fur et à mesure.`;
+}
+
+function summarizeToolInput(name, input) {
+  if (!input) return '';
+  if (name === 'Bash') return (input.command || '').slice(0, 140);
+  if (name === 'Write' || name === 'Edit' || name === 'Read') return input.file_path || '';
+  if (name === 'WebFetch') return input.url || '';
+  if (name === 'Glob') return input.pattern || '';
+  if (name === 'Grep') return input.pattern || '';
+  try { return JSON.stringify(input).slice(0, 140); } catch { return ''; }
+}
+
+async function listGeneratedFiles(root) {
+  const results = [];
+  async function walk(dir, rel = '') {
+    let entries;
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
+    catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(full, r);
+      else results.push(r);
+    }
+  }
+  await walk(root);
+  return results.sort();
+}
+
+// ============================================================
+//  POST /api/refonte — Claude Agent SDK + SSE
 // ============================================================
 app.post('/api/refonte', async (req, res) => {
-  const { company } = req.body;
+  const { company } = req.body || {};
 
-  if (!company || !company.website) {
-    return res.status(400).json({ error: 'company.website requis' });
+  if (!company || !company.website || !company.name) {
+    return res.status(400).json({ error: 'company.website et company.name requis' });
+  }
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return res.status(500).json({ error: 'ANTHROPIC_API_KEY manquante' });
   }
 
-  if (!process.env.EMERGENT_API_KEY) {
-    // Fallback : renvoyer un lien avec prompt pré-rempli vers emergent.sh
-    const prompt = encodeURIComponent(
-      `Refais intégralement le site ${company.website} de l'entreprise ${company.name} (secteur ${company.sector}). ` +
-      `Analyse en profondeur le site actuel, récupère le logo, les couleurs de marque et les contenus existants. ` +
-      `Puis crée une refonte moderne, responsive, avec une UX irréprochable, une typographie éditoriale, ` +
-      `un design sobre et haut de gamme reflétant leur ${company.founded ? `histoire depuis ${company.founded}` : 'savoir-faire'}. ` +
-      `Conserve la D.A de marque mais modernise radicalement la structure, la navigation et la présentation des expertises.`
-    );
-    return res.json({
-      mode: 'fallback',
-      redirect_url: `https://app.emergent.sh/?prompt=${prompt}`,
-      message: 'EMERGENT_API_KEY non configurée — redirection vers emergent.sh avec prompt pré-rempli.'
-    });
-  }
+  // Headers SSE
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  const send = (event, data) => {
+    res.write(`event: ${event}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  const startedAt = Date.now();
+  const slug = slugify(company.name);
+  const ts = Date.now().toString(36);
+  const workspaceName = `refonte-${slug}-${ts}`;
+  const workspacePath = path.join(WORKSPACES_DIR, workspaceName);
 
   try {
-    const prompt =
-      `Analyse et refais intégralement le site ${company.website}. ` +
-      `Entreprise : ${company.name}, secteur ${company.sector}${company.founded ? `, fondée en ${company.founded}` : ''}. ` +
-      `Description : ${company.description}. ` +
-      `Scrape le site existant pour récupérer logo, palette de marque et contenus. ` +
-      `Crée une refonte complète moderne, responsive, avec une UX de niveau agence haut de gamme. ` +
-      `Conserve la D.A de la marque (logo, couleurs principales) mais modernise tout le reste : ` +
-      `typographie éditoriale, grille, navigation claire, valorisation des expertises, section équipe, ` +
-      `études de cas, formulaire de contact moderne, accessibilité AA minimum.`;
+    await fsp.mkdir(workspacePath, { recursive: true });
+    send('status', { stage: 'workspace', message: `Workspace : ${workspaceName}`, workspace: workspaceName });
 
-    const response = await fetch(`${process.env.EMERGENT_API_URL || 'https://api.emergent.sh/v1'}/projects`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.EMERGENT_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name: `refonte-${(company.name || 'site').toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        prompt,
-        source_url: company.website,
-        metadata: {
-          source: 'trinity-prospection',
-          company_name: company.name,
-          sector: company.sector,
-          ceo: company.ceo_name
-        }
-      })
+    const prompt = buildRefontePrompt(company);
+    send('status', { stage: 'agent-start', message: 'Claude Sonnet 4.6 démarre la refonte…' });
+
+    // Import dynamique (SDK ESM depuis CJS)
+    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+
+    let turns = 0;
+    const iter = query({
+      prompt,
+      options: {
+        model: 'claude-sonnet-4-6',
+        cwd: workspacePath,
+        permissionMode: 'bypassPermissions',
+        allowDangerouslySkipPermissions: true,
+        allowedTools: ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch'],
+        maxTurns: 40,
+        persistSession: false
+      }
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json({ error: data.error || 'Erreur API emergent.sh', details: data });
+    for await (const msg of iter) {
+      if (msg.type === 'assistant') {
+        turns++;
+        for (const block of (msg.message?.content || [])) {
+          if (block.type === 'text' && block.text?.trim()) {
+            send('text', { text: block.text });
+          } else if (block.type === 'tool_use') {
+            send('tool', {
+              name: block.name,
+              preview: summarizeToolInput(block.name, block.input)
+            });
+          }
+        }
+      } else if (msg.type === 'result') {
+        send('status', {
+          stage: 'agent-done',
+          message: `Agent terminé (${turns} tours, ${Math.round((msg.duration_ms || 0) / 1000)}s)`,
+          turns,
+          duration_ms: msg.duration_ms,
+          usage: msg.usage || null
+        });
+      }
     }
 
-    res.json({ mode: 'api', ...data });
+    const files = await listGeneratedFiles(workspacePath);
+    const durationSec = Math.round((Date.now() - startedAt) / 1000);
+    console.log(`[refonte] OK — ${files.length} fichiers, ${durationSec}s → ${workspaceName}`);
+
+    send('status', {
+      stage: 'done',
+      message: `${files.length} fichiers générés en ${durationSec}s`,
+      workspace: workspaceName,
+      local_path: workspacePath,
+      files,
+      duration_seconds: durationSec
+    });
+    res.end();
   } catch (err) {
     console.error('[refonte] Erreur :', err);
-    res.status(500).json({ error: err.message });
+    send('error', {
+      message: err.message || 'Erreur inconnue',
+      stack: (err.stack || '').split('\n').slice(0, 3).join('\n')
+    });
+    res.end();
   }
 });
 

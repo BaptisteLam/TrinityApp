@@ -388,3 +388,202 @@ a { color: inherit; }
   .card__meta { grid-template-columns: repeat(2, 1fr); }
   .card__actions .btn { flex: 1 1 100%; }
 }
+
+/* ============================================================ */
+/* Modale de progression refonte                                */
+/* ============================================================ */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.modal__panel {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  max-height: 85vh;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.modal__head h3 {
+  margin: 0 0 4px;
+  font-family: 'Fraunces', serif;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.modal__company {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.modal__close {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.15s;
+}
+.modal__close:hover {
+  color: var(--text);
+  border-color: var(--accent-dim);
+}
+
+.modal__timeline {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 200px;
+}
+
+.modal__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.modal__spacer { flex: 1; }
+.modal__elapsed {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--text-mute);
+}
+
+/* Timeline entries */
+
+.tl__entry {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+  animation: tl-fade-in 0.2s ease-out;
+}
+@keyframes tl-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.tl__icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.tl__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tl__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.tl__detail {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  background: var(--bg-elev);
+  padding: 3px 8px;
+  border-radius: 4px;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  max-height: 80px;
+  overflow: hidden;
+}
+.tl__detail:empty { display: none; }
+
+/* Variants */
+.tl__entry--text .tl__detail {
+  font-family: 'Inter', sans-serif;
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.tl__entry--done .tl__icon {
+  background: rgba(120, 220, 150, 0.12);
+  border-color: rgba(120, 220, 150, 0.3);
+  color: #7adf9a;
+}
+.tl__entry--error .tl__icon {
+  background: rgba(224, 96, 96, 0.12);
+  border-color: rgba(224, 96, 96, 0.3);
+  color: var(--danger);
+}
+.tl__entry--error .tl__label { color: var(--danger); }
+
+.tl__entry--tool .tl__icon {
+  background: rgba(228, 201, 124, 0.08);
+  border-color: rgba(228, 201, 124, 0.25);
+  color: var(--accent);
+}
+
+.tl__files {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 12px;
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.tl__files li::before {
+  content: '▸ ';
+  color: var(--accent-dim);
+}
+
+@media (max-width: 600px) {
+  .modal__panel { max-height: 92vh; }
+  .modal__head, .modal__timeline, .modal__foot { padding-left: 16px; padding-right: 16px; }
+}

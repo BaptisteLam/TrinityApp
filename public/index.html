@@ -114,6 +114,38 @@
     <p>Trinity Studio · Prospection assistée par Claude Haiku 4.5 · Baptiste Lamidey</p>
   </footer>
 
+  <!-- Modale progression refonte -->
+  <div id="progress-modal" class="modal" hidden aria-hidden="true" role="dialog" aria-labelledby="progress-title">
+    <div class="modal__backdrop" data-close="1"></div>
+    <div class="modal__panel" role="document">
+      <header class="modal__head">
+        <div>
+          <h3 id="progress-title">Refonte en cours</h3>
+          <p class="modal__company"></p>
+        </div>
+        <button class="modal__close" type="button" data-close="1" aria-label="Fermer">✕</button>
+      </header>
+
+      <div class="modal__timeline" id="progress-timeline" aria-live="polite"></div>
+
+      <footer class="modal__foot">
+        <span class="modal__elapsed">0s</span>
+        <span class="modal__spacer"></span>
+        <button class="btn btn--ghost" type="button" data-close="1">Fermer</button>
+      </footer>
+    </div>
+  </div>
+
+  <template id="timeline-entry-template">
+    <div class="tl__entry">
+      <span class="tl__icon"></span>
+      <div class="tl__body">
+        <strong class="tl__label"></strong>
+        <code class="tl__detail"></code>
+      </div>
+    </div>
+  </template>
+
   <script src="/app.js" defer></script>
 </body>
 </html>
